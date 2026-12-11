@@ -1,33 +1,50 @@
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import requests, random, string, time, urllib3
+import re
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 app = Flask(__name__)
-CORS(app) # Taake teri HTML isko call kar sake
+CORS(app)
 
 def gen_id(): return ''.join(random.choices(string.digits, k=19))
 
 def get_proxies():
     try:
         res = requests.get("https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=10000&country=all&ssl=all&anonymity=all", timeout=10)
-        return [p for p in res.text.split("\r\n") if p.strip() != ""][:100]
+        return [p for p in res.text.split("\r\n") if p.strip() != ""][:50]
     except:
         return []
+
+def get_video_id(link):
+    if "video/" in link:
+        match = re.search(r'video/(\d+)', link)
+        if match: return match.group(1)
+    
+    try:
+        res = requests.get(link, allow_redirects=True, timeout=10)
+        match = re.search(r'video/(\d+)', res.url)
+        if match: return match.group(1)
+    except:
+        pass
+    return None
 
 @app.route('/api/add', methods=['POST'])
 def add_order():
     data = request.json
+    if not data:
+        return jsonify({"status": "error", "message": "No data received"}), 400
+        
     link = data.get('link')
     qty = int(data.get('qty', 1000))
     
-    try:
-        video_id = link.split("video/")[1].split("?")[0]
-    except:
-        return jsonify({"error": "Invalid link"}), 400
+    video_id = get_video_id(link)
+    if not video_id:
+        return jsonify({"status": "error", "message": "Invalid TikTok Link"}), 400
 
     proxies = get_proxies()
-    if not proxies: return jsonify({"error": "Proxy fetch failed"}), 500
+    if not proxies:
+        return jsonify({"status": "error", "message": "Proxy fetch failed. Try again."}), 500
 
     success = 0
     url = "https://api16-normal-c-useast1a.tiktokv.com/aweme/v1/aweme/play/"
@@ -47,7 +64,6 @@ def add_order():
                 success += 1
         except:
             pass
-        time.sleep(0.1)
 
     return jsonify({"status": "success", "sent": success})
 
